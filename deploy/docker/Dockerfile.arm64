@@ -1,0 +1,13 @@
+FROM python:3.7-slim-bullseye
+
+WORKDIR /app/AzurLaneAutoScript
+
+# Apple-silicon runtime: use the repository's ARM dependency profile and
+# avoid the full native build toolchain from the generic Linux image.
+COPY requirements.arm64.txt /tmp/requirements.txt
+
+RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+ && pip install --no-cache-dir https://raw.githubusercontent.com/binss/python-wheel/main/mxnet-1.9.1-py3-none-any.whl \
+ && rm -f /tmp/requirements.txt
+
+CMD ["python", "gui.py"]
