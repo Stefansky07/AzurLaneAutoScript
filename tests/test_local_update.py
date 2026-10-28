@@ -101,6 +101,17 @@ class LocalUpdateTests(unittest.TestCase):
             self.update()
         self.assert_unchanged()
 
+    def test_failed_update_remains_visible_until_upstream_or_local_version_changes(self):
+        self.upstream_change(text="def broken(\n")
+        with self.assertRaises(UpdateError):
+            self.update()
+        with self.assertRaisesRegex(UpdateError, "语法"):
+            self.updater.has_update(str(self.upstream), "main")
+        self.upstream_change(text="fixed = True\n")
+        self.assertTrue(self.updater.has_update(str(self.upstream), "main"))
+        self.update()
+        self.assertIn("fixed", (self.local / "main.py").read_text())
+
     def test_invalid_json_is_rejected(self):
         self.upstream_change("data.json", "{invalid")
         with self.assertRaisesRegex(UpdateError, "JSON"):

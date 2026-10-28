@@ -82,6 +82,14 @@ class SafeUpdater:
     def has_update(self, repo, branch, proxy=None, ssl_verify=True):
         with self.locked():
             target = self.fetch(repo, branch, proxy, ssl_verify)
+            latest = self.storage / "latest.json"
+            if latest.exists():
+                previous = json.loads(latest.read_text(encoding="utf-8"))
+                if previous.get("status") == "applying":
+                    raise UpdateError("上次更新在应用阶段中断，请先检查 .local-update/latest.json 中的恢复记录。")
+                if (previous.get("status") == "failed" and previous.get("upstream") == target
+                        and previous.get("before") == self.command("rev-parse", "HEAD").stdout.strip()):
+                    raise UpdateError(previous["error"])
             result = self.command("merge-base", "--is-ancestor", target, "HEAD", check=False)
             if result.returncode not in (0, 1):
                 raise UpdateError(result.stdout.strip() or "无法比较上游版本。")
