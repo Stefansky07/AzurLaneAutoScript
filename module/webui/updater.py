@@ -7,6 +7,7 @@ from typing import Generator, List, Tuple
 import requests
 from deploy.config import ExecutionError
 from deploy.git import GitManager
+from deploy.local_update import UpdateError
 from deploy.pip import PipManager
 from deploy.utils import DEPLOY_CONFIG
 from module.base.retry import retry
@@ -21,6 +22,7 @@ class Updater(DeployConfig, GitManager, PipManager):
     def __init__(self, file=DEPLOY_CONFIG):
         super().__init__(file=file)
         self.state = 0
+        self.last_error = ""
         self.event: threading.Event = None
 
     @property
@@ -69,46 +71,18 @@ class Updater(DeployConfig, GitManager, PipManager):
     def _check_update(self) -> bool:
         self.state = "checking"
 
-        if State.deploy_config.GitOverCdn:
-            status = self.goc_client.get_status()
-            if status == "uptodate":
-                logger.info(f"No update")
-                return False
-            elif status == "behind":
-                logger.info(f"New update available")
-                return True
-            else:
-                # failed, should fallback to `git pull`
-                pass
-
-        source = "origin"
-        for _ in range(3):
-            if self.execute(
-                f'"{self.git}" fetch {source} {self.Branch}', allow_failure=True
-            ):
-                break
-        else:
-            logger.warning("Git fetch failed")
-            return False
-
-        log = self.execute_output(
-            f'"{self.git}" log --not --remotes={source}/* -1 --oneline'
-        )
-        if log:
-            logger.info(
-                f"Cannot find local commit {log.split()[0]} in upstream, skip update"
+        self.last_error = ""
+        self.read()
+        try:
+            available = self.safe_updater().has_update(
+                self.Repository, self.Branch, self.GitProxy, self.SSLVerify
             )
-            return False
-
-        sha1, _, _, message = self.get_commit(f"..{source}/{self.Branch}")
-
-        if sha1:
-            logger.info(f"New update available")
-            logger.info(f"{sha1[:8]} - {message}")
-            return True
-        else:
-            logger.info(f"No update")
-            return False
+        except UpdateError as exc:
+            self.last_error = str(exc)
+            logger.error(self.last_error)
+            return "failed"
+        logger.info("New upstream update available" if available else "Upstream already merged; local changes preserved")
+        return available
 
     def _check_update_(self) -> bool:
         """
@@ -184,7 +158,6 @@ class Updater(DeployConfig, GitManager, PipManager):
         if self.state in (0, "failed", "finish"):
             self.state = self._check_update()
 
-    @retry(ExecutionError, tries=3, delay=5, logger=None)
     def git_install(self):
         return super().git_install()
 
@@ -194,17 +167,22 @@ class Updater(DeployConfig, GitManager, PipManager):
 
     def update(self):
         logger.hr("Run update")
+        self.last_error = ""
+        self.read()
         try:
+            # The candidate is tested with the current runtime. Changed dependency
+            # manifests are refused before application, so pip must not mutate it.
             self.git_install()
-            self.pip_install()
-        except ExecutionError:
+        except Exception as exc:
+            self.last_error = str(exc) or type(exc).__name__
+            logger.error(self.last_error)
             return False
         return True
 
     def run_update(self):
         if self.state not in ("failed", 0, 1):
             return
-        self._start_update()
+        return self._start_update()
 
     def _start_update(self):
         self.state = "start"
@@ -214,11 +192,12 @@ class Updater(DeployConfig, GitManager, PipManager):
             names.append(alas.config_name + "\n")
 
         logger.info("Waiting all running alas finish.")
-        self._wait_update(instances, names)
+        return self._wait_update(instances, names)
 
     def _wait_update(self, instances: List[ProcessManager], names):
         if self.state == "cancel":
             self.state = 1
+            return False
         self.state = "wait"
         self.event.set()
         _instances = instances.copy()
@@ -233,14 +212,21 @@ class Updater(DeployConfig, GitManager, PipManager):
                 self.state = 1
                 self.event.clear()
                 ProcessManager.restart_processes(instances, self.event)
-                return
+                return False
             time.sleep(0.25)
             if time.time() - start_time > 60 * 10:
-                logger.warning("Waiting alas shutdown timeout, force kill")
-                for alas in _instances:
-                    alas.stop()
-                break
-        self._run_update(instances, names)
+                self.last_error = "等待任务结束超时，本次更新已取消。"
+                logger.warning(self.last_error)
+                self.state = "failed"
+                self.event.clear()
+                ProcessManager.restart_processes(instances, self.event)
+                return False
+        if self.state == "cancel":
+            self.state = 1
+            self.event.clear()
+            ProcessManager.restart_processes(instances, self.event)
+            return False
+        return self._run_update(instances, names)
 
     def _run_update(self, instances, names):
         self.state = "run update"
@@ -263,6 +249,7 @@ class Updater(DeployConfig, GitManager, PipManager):
             self.event.clear()
             ProcessManager.restart_processes(instances, self.event)
             return False
+        return True
 
     @staticmethod
     def _trigger_reload(delay=2):

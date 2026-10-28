@@ -257,3 +257,5 @@ console.bat
 
 # Pylance configuration file
 pyrightconfig.json
+# Local merge updater backups and isolated candidates
+/.local-update/

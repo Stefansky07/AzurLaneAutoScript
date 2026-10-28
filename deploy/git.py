@@ -1,5 +1,6 @@
 from deploy.config import DeployConfig
 from deploy.git_over_cdn.client import GitOverCdnClient
+from deploy.local_update import SafeUpdater, UpdateError, validate_alas
 from deploy.logger import logger
 from deploy.utils import *
 
@@ -25,48 +26,19 @@ class GitManager(DeployConfig):
     def git_repository_init(
             self, repo, source='origin', branch='master', proxy='', ssl_verify=True
     ):
-        logger.hr('Git Init', 1)
-        if not self.execute(f'"{self.git}" init', allow_failure=True):
-            self.remove('./.git/config')
-            self.remove('./.git/index')
-            self.remove('./.git/HEAD')
-            self.execute(f'"{self.git}" init')
+        if source != 'origin':
+            raise ExecutionError('Safe updater only supports the origin upstream')
+        try:
+            return self.safe_updater().update(repo, branch, proxy, ssl_verify)
+        except UpdateError as exc:
+            logger.error(str(exc))
+            raise ExecutionError(str(exc)) from exc
 
-        logger.hr('Set Git Proxy', 1)
-        if proxy:
-            self.execute(f'"{self.git}" config --local http.proxy {proxy}')
-            self.execute(f'"{self.git}" config --local https.proxy {proxy}')
-        else:
-            self.execute(f'"{self.git}" config --local --unset http.proxy', allow_failure=True)
-            self.execute(f'"{self.git}" config --local --unset https.proxy', allow_failure=True)
-
-        if ssl_verify:
-            self.execute(f'"{self.git}" config --local http.sslVerify true', allow_failure=True)
-        else:
-            self.execute(f'"{self.git}" config --local http.sslVerify false', allow_failure=True)
-
-        logger.hr('Set Git Repository', 1)
-        if not self.execute(f'"{self.git}" remote set-url {source} {repo}', allow_failure=True):
-            self.execute(f'"{self.git}" remote add {source} {repo}')
-
-        logger.hr('Fetch Repository Branch', 1)
-        self.execute(f'"{self.git}" fetch {source} {branch}')
-
-        logger.hr('Pull Repository Branch', 1)
-        # Remove git lock
-        for lock_file in [
-            './.git/index.lock',
-            './.git/HEAD.lock',
-            './.git/refs/heads/master.lock',
-        ]:
-            if os.path.exists(lock_file):
-                logger.info(f'Lock file {lock_file} exists, removing')
-                os.remove(lock_file)
-        self.execute(f'"{self.git}" reset --hard {source}/{branch}')
-        self.execute(f'"{self.git}" pull --ff-only {source} {branch}')
-
-        logger.hr('Show Version', 1)
-        self.execute(f'"{self.git}" --no-pager log --no-merges -1')
+    def safe_updater(self):
+        return SafeUpdater(
+            self.root_filepath, git=self.git, logger=logger,
+            validator=lambda candidate: validate_alas(candidate, os.path.join(self.root_filepath, 'config')),
+        )
 
     @property
     def goc_client(self):
@@ -91,10 +63,8 @@ class GitManager(DeployConfig):
             logger.info('AutoUpdate is disabled, skip')
             return
 
-        if self.GitOverCdn:
-            if self.goc_client.update():
-                return
-
+        # CDN's reset-based installer bypasses local merge protection.
+        # All updates in this deployment use the same isolated Git merge.
         self.git_repository_init(
             repo=self.Repository,
             source='origin',

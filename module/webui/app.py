@@ -794,6 +794,7 @@ class AlasGUI(Frame):
             size="auto .25rem 1fr",
         )
 
+        put_text("本地合并更新：保留已提交的改造；冲突或检查失败时保留当前版本。依赖变更需单独验证运行环境。")
         put_scope("updater_btn")
         put_scope("updater_info")
 
@@ -871,6 +872,8 @@ class AlasGUI(Frame):
                     "--loading-grow--"
                 )
                 put_text(t("Gui.Update.UpdateFailed"), scope="updater_state")
+                if updater.last_error:
+                    put_text(updater.last_error, scope="updater_state")
                 put_button(
                     t("Gui.Button.RetryUpdate"),
                     onclick=updater.run_update,
