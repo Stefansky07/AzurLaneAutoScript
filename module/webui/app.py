@@ -263,6 +263,10 @@ class AlasGUI(Frame):
                     ).style(f"--menu-{task}--")
                     for task in task_data.get("tasks", [])
                 ]
+                if menu == 'Tool' and self.alas_mod == 'alas':
+                    task_btn_list.insert(0,put_buttons(
+                        [{'label':'资料库','value':'Knowledge','color':'menu'}],
+                        onclick=lambda _:self.alas_knowledge()).style('--menu-Knowledge--'))
                 put_collapse(title=t(f"Menu.{menu}.name"), content=task_btn_list)
             else:
                 title = t(f"Menu.{menu}.name")
@@ -286,6 +290,11 @@ class AlasGUI(Frame):
                     ).style(f"--menu-{task}--").style(f"padding-left: 0.75rem")
 
         self.alas_overview()
+
+    @use_scope('content',clear=True)
+    def alas_knowledge(self):
+        from module.webui.knowledge import render
+        render(self)
 
     @use_scope("content", clear=True)
     def alas_set_group(self, task: str) -> None:

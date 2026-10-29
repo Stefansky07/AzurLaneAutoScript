@@ -40,6 +40,12 @@ class KnowledgeBase:
         result['execution_ready'] = False
         return result
 
+    def boards(self):
+        with self.connection() as db:
+            return [dict(row) for row in db.execute('''SELECT c.page_id,c.title,c.image_date,c.page_modified_at,
+                (SELECT COUNT(*) FROM entries e WHERE e.version=c.version AND e.page_id=c.page_id) AS entries
+                FROM charts c JOIN snapshots s ON s.version=c.version AND s.active=1 ORDER BY c.page_id''')]
+
     def lookup(self, equipment, include_previous=False):
         """Find a canonical ID or exact name. Historical advice is explicit opt-in."""
         with self.connection() as db:
