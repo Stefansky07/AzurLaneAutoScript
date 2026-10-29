@@ -20,8 +20,9 @@ def local_time(value):
 
 
 def field(name, title, value, help_text=None):
-    put_output(dict(widget_type='input',name='Knowledge_'+name,title=title,
-                    value=str(value),readonly=True,help=help_text))
+    value = str(value)
+    put_output(dict(widget_type='state',name='Knowledge_'+name,title=title,
+                    value=value,options=[value],help=help_text))
 
 
 def render(gui):
