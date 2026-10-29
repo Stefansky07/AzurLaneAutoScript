@@ -40,6 +40,11 @@ class AzurLaneAutoScript:
             exit(1)
 
     @cached_property
+    def knowledge(self):
+        from module.knowledge import KnowledgeBase
+        return KnowledgeBase()
+
+    @cached_property
     def device(self):
         try:
             from module.device.device import Device

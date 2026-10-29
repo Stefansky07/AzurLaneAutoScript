@@ -259,3 +259,4 @@ console.bat
 pyrightconfig.json
 # Local merge updater backups and isolated candidates
 /.local-update/
+/.local-knowledge/

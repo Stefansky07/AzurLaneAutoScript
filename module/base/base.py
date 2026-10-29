@@ -57,6 +57,11 @@ class ModuleBase:
         self.early_ocr_import()
 
     @cached_property
+    def knowledge(self):
+        from module.knowledge import KnowledgeBase
+        return KnowledgeBase()
+
+    @cached_property
     def stat(self) -> AzurStats:
         return AzurStats(config=self.config)
 
