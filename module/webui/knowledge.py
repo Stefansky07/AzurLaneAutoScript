@@ -32,7 +32,8 @@ def render(gui):
               ('KnowledgeStats','资料统计','待确认项目由程序或 agent 处理。'),
               ('KnowledgeSources','来源榜单','每周日 09:15 核对来源并清理旧数据。')]
     for ident,title,description in groups:
-        with use_scope('group_'+ident,scope='groups'):
+        put_scope('group_'+ident,scope='groups')
+        with use_scope('group_'+ident):
             put_text(title)
             put_text(description)
             put_html('<hr class="hr-group">')
