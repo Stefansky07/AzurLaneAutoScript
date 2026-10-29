@@ -27,7 +27,7 @@ class KnowledgeBase:
             counts = {name: db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
                       for name, table in [('entries', 'current_entries'), ('pending', 'verification_queue'),
                                           ('confirmed', 'confirmed_recommendations')]}
-            latest = db.execute('SELECT attempted_at,successful_check_at,result,error FROM sync_runs ORDER BY id DESC LIMIT 1').fetchone()
+            latest = db.execute('SELECT attempted_at,successful_check_at,result,error,network_checked FROM sync_runs ORDER BY network_checked DESC,id DESC LIMIT 1').fetchone()
             return dict(version=active, last_sync=dict(latest) if latest else None, **counts)
 
     @staticmethod
