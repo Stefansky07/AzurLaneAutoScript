@@ -124,6 +124,17 @@ class LocalUpdateTests(unittest.TestCase):
             self.update()
         self.assert_unchanged()
 
+    def test_pytest_only_pyproject_is_allowed(self):
+        self.upstream_change("pyproject.toml", '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n')
+        self.assertNotEqual(self.update(), self.before)
+        self.assertTrue((self.local / "pyproject.toml").is_file())
+
+    def test_pyproject_runtime_metadata_is_still_rejected(self):
+        self.upstream_change("pyproject.toml", '[project]\nname = "example"\ndependencies = ["example>=2"]\n')
+        with self.assertRaisesRegex(UpdateError, "pyproject.toml"):
+            self.update()
+        self.assert_unchanged()
+
     def test_dirty_and_untracked_files_are_preserved(self):
         self.upstream_change()
         (self.local / "main.py").write_text("uncommitted = True\n")

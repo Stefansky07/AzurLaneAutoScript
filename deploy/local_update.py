@@ -101,6 +101,27 @@ class SafeUpdater:
             temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(str(temporary), str(path))
 
+    def pyproject_runtime_config(self, revision, name):
+        try:
+            import tomllib
+        except ImportError:
+            # The Python 3.7 runtime already ships this parser with pip.
+            from pip._vendor import tomli as tomllib
+
+        if not self.command("ls-tree", "--name-only", revision, "--", name).stdout:
+            return {}
+        content = self.command("show", "{}:{}".format(revision, name)).stdout
+        try:
+            config = tomllib.loads(content)
+        except ValueError as exc:
+            raise UpdateError("TOML 检查失败：{}：{}".format(name, exc)) from exc
+        tools = config.get("tool")
+        if isinstance(tools, dict) and "pytest" in tools:
+            del tools["pytest"]
+            if not tools:
+                del config["tool"]
+        return config
+
     def validate(self, candidate, old, new):
         files = self.command("diff", "--name-only", "-z", "--no-renames", old, new).stdout.split("\0")
         dependencies = []
@@ -108,9 +129,12 @@ class SafeUpdater:
             path = candidate / name
             base = path.name.lower()
             if (("requirements" in base and base.endswith((".txt", ".in")))
-                    or base in ("pyproject.toml", "setup.py", "setup.cfg", "pipfile",
+                    or base in ("setup.py", "setup.cfg", "pipfile",
                                 "pipfile.lock", "poetry.lock", "uv.lock")):
                 dependencies.append(name)
+            elif base == "pyproject.toml":
+                if self.pyproject_runtime_config(old, name) != self.pyproject_runtime_config(new, name):
+                    dependencies.append(name)
             if path.is_file() and path.suffix == ".py":
                 try:
                     compile(path.read_bytes(), name, "exec")
