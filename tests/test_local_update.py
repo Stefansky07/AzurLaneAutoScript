@@ -1,7 +1,10 @@
 """Exercise real Git repositories; never touch the running Alas checkout."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -18,11 +21,19 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root)] + list(args), stderr=subprocess.STDOUT).decode().strip()
 
 
+def rmtree_force(path):
+    def onerror(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if Path(path).exists():
+        shutil.rmtree(str(path), onerror=onerror)
+
+
 class LocalUpdateTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.temp_dir = tempfile.mkdtemp(prefix="alas-local-update-test-")
+        self.addCleanup(rmtree_force, self.temp_dir)
+        self.root = Path(self.temp_dir)
         self.upstream = self.root / "upstream"
         self.upstream.mkdir()
         git(self.upstream, "init")
