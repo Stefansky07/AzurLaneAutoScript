@@ -1,11 +1,11 @@
 """Merge upstream in an isolated worktree before changing a local Alas checkout.
 
-This Linux/macOS deployment keeps dependency installation outside the updater:
-dependency changes require a separately tested runtime image.
+This deployment keeps dependency installation outside the updater:
+dependency changes require a separately tested runtime environment.
 """
 import contextlib
 import datetime
-import fcntl
+import errno
 import json
 import logging
 import os
@@ -15,6 +15,11 @@ import subprocess
 import sys
 import tarfile
 import uuid
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 class UpdateError(Exception):
@@ -32,15 +37,25 @@ class SafeUpdater:
     @contextlib.contextmanager
     def locked(self):
         self.storage.mkdir(mode=0o700, exist_ok=True)
-        with (self.storage / "update.lock").open("a") as lock:
+        with (self.storage / "update.lock").open("a+b") as lock:
+            lock.seek(0)
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise UpdateError("另一个更新操作正在进行，请稍后重试。")
+                if os.name == "nt":
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                raise UpdateError("另一个更新操作正在进行，请稍后重试。") from exc
             try:
                 yield
             finally:
-                fcntl.flock(lock, fcntl.LOCK_UN)
+                if os.name == "nt":
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
 
     def command(self, *args, cwd=None, check=True, timeout=180):
         try:
@@ -105,8 +120,11 @@ class SafeUpdater:
         try:
             import tomllib
         except ImportError:
-            # The Python 3.7 runtime already ships this parser with pip.
-            from pip._vendor import tomli as tomllib
+            try:
+                import tomli as tomllib
+            except ImportError:
+                # The Python 3.7 runtime already ships this parser with pip.
+                from pip._vendor import tomli as tomllib
 
         if not self.command("ls-tree", "--name-only", revision, "--", name).stdout:
             return {}
@@ -146,7 +164,7 @@ class SafeUpdater:
                 except ValueError as exc:
                     raise UpdateError("JSON 检查失败：{}：{}".format(name, exc)) from exc
         if dependencies:
-            raise UpdateError("本次更新改变了依赖文件，需要先验证/重建 ARM 运行环境；当前版本保留：\n"
+            raise UpdateError("本次更新改变了依赖文件，需要先验证/重建运行环境；当前版本保留：\n"
                               + "\n".join(dependencies))
         if self.validator:
             self.validator(candidate)
@@ -214,13 +232,14 @@ class SafeUpdater:
             finally:
                 if added:
                     self.command("worktree", "remove", "--force", str(candidate), check=False)
+                    self.command("worktree", "prune", check=False)
 
 
-def validate_alas(candidate, config_source):
+def validate_alas(candidate, config_source, git="git"):
     """Load the candidate using copied config, without starting game tasks."""
     # Preserve new tracked templates and copy only the user's untracked config.
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "config"], cwd=str(candidate)
+        [str(git), "ls-files", "-z", "config"], cwd=str(candidate)
     ).decode("utf-8").split("\0")
     tracked = set(tracked)
     config_source = Path(config_source)

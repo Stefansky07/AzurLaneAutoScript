@@ -37,7 +37,9 @@ class GitManager(DeployConfig):
     def safe_updater(self):
         return SafeUpdater(
             self.root_filepath, git=self.git, logger=logger,
-            validator=lambda candidate: validate_alas(candidate, os.path.join(self.root_filepath, 'config')),
+            validator=lambda candidate: validate_alas(
+                candidate, os.path.join(self.root_filepath, 'config'), git=self.git
+            ),
         )
 
     @property
