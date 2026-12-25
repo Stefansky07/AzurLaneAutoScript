@@ -59,6 +59,8 @@ class AshCombat(Combat):
         if super().handle_battle_preparation():
             return True
 
+        if self.handle_popup_confirm('ASH_COMBAT_PREPARE'):
+            return True
         if self.appear_then_click(ASH_START, offset=(30, 30), interval=2):
             return True
         if self.handle_get_items():
